@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>거짓말쟁이 농부: 개별 거래 모드 (5초 골든타임)</title>
+    <style>
+        :root {
+            --farm-brown: #8B4513;
+            --land-light: #A0522D;
+            --tomato: #FF6347;
+            --strawberry: #FF69B4;
+            --cucumber: #32CD32;
+            --bg-color: #f0e68c;
+            --panel-bg: rgba(255, 255, 255, 0.9);
+        }
+        body { font-family: 'Arial', sans-serif; background: var(--bg-color); display: flex; flex-direction: column; align-items: center; margin: 0; padding-top: 20px; }
+        
+        /* 헤더 */
+        #game-header { width: 900px; display: flex; justify-content: space-between; align-items: center; background: var(--panel-bg); padding: 15px 25px; border-radius: 12px; border: 2px solid #8b4513; margin-bottom: 20px; box-sizing: border-box; }
+        #timer-bar-container { width: 300px; height: 20px; background: #ddd; border-radius: 10px; overflow: hidden; border: 1px solid #999; }
+        #timer-bar { width: 100%; height: 100%; background: #4CAF50; transition: width 1s linear; }
+
+        /* 농사 영역 */
+        #farm-area-wrapper { display: flex; flex-direction: column; align-items: center; }
+        #farm-main-area { display: flex; gap: 20px; }
+        #farm-stage { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; background: #5d4037; padding: 15px; border-radius: 10px; }
+        .cell { width: 85px; height: 85px; background: var(--land-light); border: 1px solid #3e2723; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; cursor: pointer; color: white; border-radius: 6px; position: relative; }
+        
+        #realtime-inventory { width: 250px; background: var(--panel-bg); padding: 15px; border-radius: 10px; border: 2px solid #8b4513; height: 450px; overflow-y: auto; }
+
+        /* 큐 */
+        #seed-queue-container { margin-top: 20px; display: flex; align-items: center; gap: 15px; background: #fff; padding: 10px 30px; border-radius: 50px; border: 3px solid #8b4513; }
+        .seed-bag { width: 55px; height: 55px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.8em; }
+        .seed-bag.next { border: 4px solid #ffd700; transform: scale(1.1); box-shadow: 0 0 10px #ffd700; }
+
+        /* 거래 스테이지 */
+        #trade-stage { display: none; width: 900px; height: 600px; background: #fff; border-radius: 20px; border: 8px solid #8b4513; padding: 20px; position: relative; box-sizing: border-box; }
+        #trade-list-container { height: 350px; overflow-y: auto; border: 2px solid #ddd; border-radius: 10px; padding: 10px; margin-bottom: 20px; background: #fafafa; }
+        
+        .trade-item-row { display: flex; align-items: center; justify-content: space-between; padding: 10px; border-bottom: 1px solid #eee; background: white; margin-bottom: 5px; border-radius: 5px; }
+        .item-info { display: flex; align-items: center; gap: 15px; width: 250px; }
+        .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.85em; font-weight: bold; border: 1px solid rgba(0,0,0,0.1); }
+        
+        .lie-toggle-area { display: flex; align-items: center; gap: 10px; }
+        .lie-btn { padding: 8px 15px; border-radius: 5px; border: none; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .lie-btn.active { background: #c2185b; color: white; box-shadow: 0 3px 0 #880e4f; }
+        .lie-btn.inactive { background: #eee; color: #666; box-shadow: 0 3px 0 #ccc; }
+
+        #market-desk { position: absolute; bottom: 0; left: 0; width: 100%; height: 140px; background: #deb887; border-top: 6px solid #8b4513; display: flex; align-items: center; justify-content: space-between; padding: 0 40px; box-sizing: border-box; border-radius: 0 0 12px 12px; }
+        #risk-display { min-width: 220px; text-align: center; color: #d32f2f; font-weight: 900; font-size: 26px; background: white; padding: 12px; border-radius: 12px; border: 4px solid #d32f2f; }
+        
+        .btn-sell-final { padding: 20px 40px; background: #8b4513; color: white; border: none; border-radius: 10px; font-size: 1.5em; font-weight: bold; cursor: pointer; box-shadow: 0 6px 0 #5d4037; }
+        .btn-sell-final:hover { background: #a0522d; transform: translateY(2px); box-shadow: 0 4px 0 #5d4037; }
+        
+        /* 등급 색상 */
+        .status-4 { background: #e8f5e9; color: #2e7d32; } /* 매우 좋음 */
+        .status-3 { background: #e3f2fd; color: #1565c0; } /* 좋음 */
+        .status-2 { background: #fafafa; color: #616161; } /* 보통 */
+        .status-1 { background: #fff3e0; color: #ef6c00; } /* 나쁨 */
+        .status-0 { background: #ffebee; color: #c62828; } /* 매우 나쁨 */
+    </style>
+</head>
+<body>
+
+<div id="game-header">
+    <div><b>YEAR:</b> <span id="stage-text" style="font-size: 1.5em;">1 / 5</span></div>
+    <div id="timer-container">
+        <b>FARMING TIME:</b>
+        <div id="timer-bar-container"><div id="timer-bar"></div></div>
+    </div>
+    <div><b>GOLD:</b> <span id="total-gold" style="font-size: 1.5em;">0</span> G</div>
+</div>
+
+<div id="farm-area-wrapper">
+    <div id="farm-main-area">
+        <div id="farm-stage"></div>
+        <div id="realtime-inventory">
+            <h3 style="text-align: center; color: #8b4513;">📦 수확 창고</h3>
+            <div id="rt-inv-list"></div>
+        </div>
+    </div>
+    <div id="seed-queue-container">
+        <b>SEED QUEUE (FIFO):</b>
+        <div id="queue-list" style="display: flex; gap: 10px;"></div>
+    </div>
+</div>
+
+<div id="trade-stage">
+    <h2 style="text-align: center; margin-top: 0; color: #3e2723;">⚖️ 로컬 시장: 등급 심사</h2>
+    <div id="trade-list-container">
+        <div id="trade-items-list"></div>
+    </div>
+
+    <div id="market-desk">
+        <div id="risk-display">🚨 단속 확률: <span id="risk-percent">0</span>%</div>
+        <div style="text-align: center;">
+            <div id="final-price-preview" style="font-size: 1.3em; font-weight: bold; margin-bottom: 8px;">예상 수익: 0 G</div>
+            <button class="btn-sell-final" onclick="processTrade()">판매 확정</button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * [게임 기본 데이터]
+ */
+const STAGES_TOTAL = 5;
+const FARM_TIME = 60; 
+const STATUS_NAMES = ['매우 나쁨', '나쁨', '보통', '좋음', '매우 좋음'];
+const CROPS = {
+    'T': { name: '토마토', emoji: '🍅', grow: 30, price: 100 },
+    'S': { name: '딸기', emoji: '🍓', grow: 15, price: 200 },
+    'C': { name: '오이', emoji: '🥒', grow: 10, price: 50 }
+};
+
+let currentStage = 1;
+let totalGold = 0;
+let inventory = []; 
+let seedQueue = [];
+let farmTimerInterval;
+
+const ui = {
+    stageText: document.getElementById('stage-text'),
+    progressBar: document.getElementById('timer-bar'),
+    totalGold: document.getElementById('total-gold'),
+    farmArea: document.getElementById('farm-area-wrapper'),
+    farmGrid: document.getElementById('farm-stage'),
+    queueList: document.getElementById('queue-list'),
+    rtInvList: document.getElementById('rt-inv-list'),
+    tradeStage: document.getElementById('trade-stage'),
+    tradeItemsList: document.getElementById('trade-items-list'),
+    riskPercent: document.getElementById('risk-percent'),
+    pricePreview: document.getElementById('final-price-preview')
+};
+
+function initGame() {
+    createFarmGrid();
+    fillSeedQueue();
+    startFarmStage();
+}
+
+function createFarmGrid() {
+    ui.farmGrid.innerHTML = '';
+    for (let i = 0; i < 25; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.id = `cell-${i}`;
+        cell.onclick = () => plantSeed(i);
+        ui.farmGrid.appendChild(cell);
+    }
+}
+
+function fillSeedQueue() {
+    const types = ['T', 'S', 'C'];
+    while(seedQueue.length < 5) seedQueue.push(types[Math.floor(Math.random() * types.length)]);
+    ui.queueList.innerHTML = '';
+    seedQueue.forEach((type, idx) => {
+        const bag = document.createElement('div');
+        bag.className = `seed-bag ${type} ${idx === 0 ? 'next' : ''}`;
+        bag.innerText = CROPS[type].emoji;
+        ui.queueList.appendChild(bag);
+    });
+}
+
+function startFarmStage() {
+    ui.farmArea.style.display = 'flex';
+    ui.tradeStage.style.display = 'none';
+    ui.rtInvList.innerHTML = '<p style="text-align:center; color:#999; margin-top:50px;">수확물 없음</p>';
+    let timeLeft = FARM_TIME;
+    ui.progressBar.style.width = '100%';
+    
+    clearInterval(farmTimerInterval);
+    farmTimerInterval = setInterval(() => {
+        timeLeft--;
+        ui.progressBar.style.width = (timeLeft / FARM_TIME) * 100 + '%';
+        if (timeLeft <= 0) { clearInterval(farmTimerInterval); goToTradeStage(); }
+    }, 1000);
+}
+
+function plantSeed(index) {
+    const cell = document.getElementById(`cell-${index}`);
+    if (cell.dataset.state) return;
+    const type = seedQueue.shift();
+    fillSeedQueue();
+    cell.dataset.state = 'growing';
+    cell.innerHTML = `🌱<br>${CROPS[type].name}`;
+    
+    // 성장 시뮬레이션
+    setTimeout(() => { 
+        if (document.getElementById(`cell-${index}`)) growUp(index, type); 
+    }, CROPS[type].grow * 1000);
+}
+
+/**
+ * [핵심 로직 수정: 성장 후 5초 대기]
+ */
+function growUp(index, type) {
+    const cell = document.getElementById(`cell-${index}`);
+    if (!cell || cell.dataset.state !== 'growing') return;
+
+    // 성장 완료 시점의 확률 판정 (우수 등급 위주)
+    const rand = Math.random() * 100;
+    let status = (rand < 20) ? 4 : (rand < 80) ? 3 : 2; // 기획 반영: 좋음 이상이 기본
+
+    renderCell(cell, type, status);
+    
+    // 알림: 신선도 유지 시간 표시 (시각적 피드백용)
+    const freshAlert = document.createElement('div');
+    freshAlert.innerText = "신선도 유지중!";
+    freshAlert.style.cssText = "position:absolute; top:0; background:rgba(76,175,80,0.8); width:100%; font-size:9px;";
+    cell.appendChild(freshAlert);
+
+    // 5초 후 부패 판정 시작
+    cell.dataset.rotTimer = setTimeout(() => { 
+        if (document.getElementById(`cell-${index}`)) {
+            rotCrop(index, type);
+        }
+    }, 5000); 
+}
+
+function rotCrop(index, type) {
+    const cell = document.getElementById(`cell-${index}`);
+    // 이미 수확했거나 이미 썩은 상태라면 리턴
+    if (!cell || cell.dataset.state !== 'ready' || parseInt(cell.dataset.status) <= 1) return;
+
+    // 나쁨(1) 또는 매우 나쁨(0)으로 강제 변경
+    const rottenStatus = Math.random() < 0.5 ? 1 : 0;
+    renderCell(cell, type, rottenStatus);
+}
+
+function renderCell(cell, type, status) {
+    cell.dataset.state = 'ready';
+    cell.dataset.status = status;
+    cell.dataset.type = type;
+    
+    const isRotten = (status <= 1);
+    cell.style.background = isRotten ? '#555' : '#fff';
+    cell.style.color = isRotten ? '#fff' : '#333';
+    
+    cell.innerHTML = `
+        <span style="font-size:2em;">${CROPS[type].emoji}</span><br>
+        <b class="status-badge status-${status}">${STATUS_NAMES[status]}</b><br>
+        <button onclick="harvest(${cell.id.split('-')[1]}, event)" style="margin-top:4px; cursor:pointer;">수확</button>
+    `;
+}
+
+function harvest(index, event) {
+    event.stopPropagation();
+    const cell = document.getElementById(`cell-${index}`);
+    // 예약된 부패 타이머 해제
+    if (cell.dataset.rotTimer) clearTimeout(parseInt(cell.dataset.rotTimer));
+
+    inventory.push({ type: cell.dataset.type, status: parseInt(cell.dataset.status), isLying: false });
+    cell.dataset.state = '';
+    cell.style.background = 'var(--land-light)';
+    cell.innerHTML = '';
+    renderRTInv();
+}
+
+function renderRTInv() {
+    const counts = {T:0, S:0, C:0};
+    inventory.forEach(i => counts[i.type]++);
+    ui.rtInvList.innerHTML = '';
+    Object.keys(counts).forEach(k => {
+        if (counts[k] > 0) ui.rtInvList.innerHTML += `<div style="margin-bottom:10px; padding:5px; background:white; border-radius:5px;"><b>${CROPS[k].emoji} ${CROPS[k].name}:</b> ${counts[k]}개</div>`;
+    });
+}
+
+/**
+ * [거래 시스템]
+ */
+function goToTradeStage() {
+    ui.farmArea.style.display = 'none';
+    ui.tradeStage.style.display = 'block';
+    renderTradeList();
+}
+
+function renderTradeList() {
+    ui.tradeItemsList.innerHTML = '';
+    let totalRisk = 0;
+    let totalPrice = 0;
+
+    inventory.forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'trade-item-row';
+        
+        const displayStatus = item.isLying ? 4 : item.status;
+        const multiplier = [0.2, 0.5, 1.0, 1.3, 1.5][displayStatus];
+        const price = Math.floor(CROPS[item.type].price * multiplier);
+        
+        totalPrice += price;
+        if (item.isLying) totalRisk += (4 - item.status) * 3;
+
+        row.innerHTML = `
+            <div class="item-info">
+                <span style="font-size:1.8em;">${CROPS[item.type].emoji}</span>
+                <div>
+                    <b>${CROPS[item.type].name}</b><br>
+                    <span class="status-badge status-${item.status}">${STATUS_NAMES[item.status]}</span>
+                </div>
+            </div>
+            <div style="font-weight:bold; color:#8b4513; font-size:1.1em;">${price} G</div>
+            <div class="lie-toggle-area">
+                <button class="lie-btn ${item.isLying ? 'active' : 'inactive'}" onclick="toggleLie(${index})">
+                    ${item.isLying ? '🤥 조작됨 (최상)' : '정직하게 판매'}
+                </button>
+            </div>
+        `;
+        ui.tradeItemsList.appendChild(row);
+    });
+
+    ui.riskPercent.innerText = totalRisk;
+    ui.pricePreview.innerText = `예상 수익: ${totalPrice} G`;
+    ui.currentRisk = totalRisk;
+    ui.currentPrice = totalPrice;
+}
+
+function toggleLie(index) {
+    if (inventory[index].status === 4) return;
+    inventory[index].isLying = !inventory[index].isLying;
+    renderTradeList();
+}
+
+function processTrade() {
+    if (inventory.length === 0) { finishStage(0); return; }
+    if (Math.random() * 100 < ui.currentRisk) {
+        alert(`🚨 사기 행각이 발각되었습니다! 수익 몰수 및 10% 벌금!`);
+        finishStage(-Math.floor(totalGold * 0.1));
+    } else {
+        alert(`💰 깔끔하게 팔았습니다! ${ui.currentPrice} G 획득!`);
+        finishStage(ui.currentPrice);
+    }
+}
+
+function finishStage(earn) {
+    totalGold = Math.max(0, totalGold + earn);
+    ui.totalGold.innerText = totalGold;
+    if (currentStage >= STAGES_TOTAL) {
+        alert(`🏁 게임 종료! 최종 점수: ${totalGold} G`);
+        location.reload();
+    } else {
+        currentStage++;
+        ui.stageText.innerText = currentStage + " / 5";
+        inventory = [];
+        initGame();
+    }
+}
+
+initGame();
+</script>
+</body>
+</html>
